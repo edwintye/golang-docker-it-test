@@ -3,7 +3,7 @@ module github.com/edwintye/golang-docker-it-test
 go 1.26.0
 
 require (
-	github.com/moby/moby/api v1.56.1
+	github.com/moby/moby/api v1.57.0
 	github.com/moby/moby/client v0.6.2
 	github.com/ory/dockertest/v4 v4.0.1
 	github.com/redis/go-redis/v9 v9.23.0
