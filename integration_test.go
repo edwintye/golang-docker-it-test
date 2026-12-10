@@ -37,7 +37,10 @@ func setUp() {
 	fmt.Printf("The hostname = %s and port number = %s\n", hostname, port)
 	fmt.Printf("Initialized the container and pause to ensure container is ready and setup client\n")
 	time.Sleep(time.Second)
-	rc = NewRedisClient(hostname, port)
+	rc, err = NewRedisClient(hostname, port)
+	if err != nil {
+		panic(err)
+	}
 	fmt.Printf("Finish setUp() and ready to start testing\n")
 }
 
@@ -65,7 +68,12 @@ func TestRedis(t *testing.T) {
 
 	s := "Whatever"
 	t.Run(fmt.Sprintf("Testing Hello %s", s), func(t *testing.T) {
-		if !strings.HasPrefix(helloCache(s), fmt.Sprintf("Hello %s", s)) {
+		got, err := helloCache(s)
+		if err != nil {
+			t.Error("Failed to say helloCache", err.Error())
+			return
+		}
+		if !strings.HasPrefix(got, fmt.Sprintf("Hello %s", s)) {
 			t.Error("Didn't manage to say helloCache")
 		}
 	})
