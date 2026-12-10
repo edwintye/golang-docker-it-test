@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
-)
 
-var docker *simpleDockerContainer
+	"github.com/redis/go-redis/v9"
+)
 
 // redisVersion is the image tag used by both integration tests; CI's matrix sets REDIS_VERSION.
 func redisVersion() string {
@@ -21,13 +21,12 @@ func redisVersion() string {
 	return "latest"
 }
 
-func setUp() {
+func setUp(ctx context.Context) (*simpleDockerContainer, *redis.Client) {
 	fmt.Println("Begin setUp() on the test environment")
-	ctx = context.Background()
 	imageName := fmt.Sprintf("redis:%s", redisVersion())
 	fmt.Println("Starting test with Redis image " + imageName)
 
-	docker = &simpleDockerContainer{}
+	docker := &simpleDockerContainer{}
 	err := docker.initialize(imageName, "6379")
 	if err != nil {
 		fmt.Println(fmt.Sprintf("We are in a real panic: %s", err.Error()))
@@ -37,14 +36,15 @@ func setUp() {
 	fmt.Printf("The hostname = %s and port number = %s\n", hostname, port)
 	fmt.Printf("Initialized the container and pause to ensure container is ready and setup client\n")
 	time.Sleep(time.Second)
-	rc, err = NewRedisClient(hostname, port)
+	rc, err := NewRedisClient(ctx, hostname, port)
 	if err != nil {
 		panic(err)
 	}
 	fmt.Printf("Finish setUp() and ready to start testing\n")
+	return docker, rc
 }
 
-func tearDown() {
+func tearDown(docker *simpleDockerContainer, rc *redis.Client) {
 	fmt.Printf("Begin tearDown() on the test environment")
 	if err := docker.stopContainer(); err != nil {
 		panic(err)
@@ -52,12 +52,13 @@ func tearDown() {
 
 	docker.client.Close()
 	rc.Close()
-	rc = nil
 	fmt.Printf("Complete tearDown()")
 }
 
 func TestRedis(t *testing.T) {
-	setUp()
+	ctx := context.Background()
+	docker, rc := setUp(ctx)
+	defer tearDown(docker, rc)
 
 	t.Run("Testing Redis is connectable", func(t *testing.T) {
 		_, err := rc.Ping(ctx).Result()
@@ -68,7 +69,7 @@ func TestRedis(t *testing.T) {
 
 	s := "Whatever"
 	t.Run(fmt.Sprintf("Testing Hello %s", s), func(t *testing.T) {
-		got, err := helloCache(s)
+		got, err := helloCache(ctx, rc, s)
 		if err != nil {
 			t.Error("Failed to say helloCache", err.Error())
 			return
@@ -87,6 +88,4 @@ func TestRedis(t *testing.T) {
 			t.Error(fmt.Sprintf("Redis failed to update %s", res))
 		}
 	})
-
-	tearDown()
 }

@@ -19,10 +19,10 @@ func TestRedisDockertest(t *testing.T) {
 		dockertest.WithTag(redisVersion()),
 		dockertest.WithoutReuse(),
 	)
+	var rc *redis.Client
 	defer func() {
 		if rc != nil {
 			rc.Close()
-			rc = nil
 		}
 	}()
 
