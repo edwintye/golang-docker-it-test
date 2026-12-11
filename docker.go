@@ -26,7 +26,7 @@ type simpleDockerContainer struct {
 }
 
 func newDockerClient() (*client.Client, error) {
-	return client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	return client.New(client.FromEnv)
 }
 
 func (dc *simpleDockerContainer) initialize(ctx context.Context, imageName string, exposedPort string) error {
