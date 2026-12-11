@@ -139,9 +139,12 @@ func (dc *simpleDockerContainer) getContainerNetworkInfo() (string, string, erro
 		}
 		for _, v := range ports {
 			fmt.Printf("Network info %+v\n", v)
-			if len(v) > 0 {
+			if len(v) > 0 && v[0].HostIP.IsValid() && v[0].HostPort != "" {
 				hostname, port = v[0].HostIP.String(), v[0].HostPort
 			}
+		}
+		if hostname == "" || port == "" {
+			return "", "", fmt.Errorf("mapped port has no valid host binding")
 		}
 
 		dc.hostname, dc.port = hostname, port
