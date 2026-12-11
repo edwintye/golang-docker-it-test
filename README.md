@@ -61,8 +61,8 @@ REDIS_VERSION=7 go test -tags integration -v .
 
 ## CI
 
-`.github/workflows/go.yml` runs unit, integration, and combined coverage jobs on every push,
-against a matrix of Redis `7`, `8.10.3`, and `latest`. The Go toolchain version is read from
+`.github/workflows/go.yml` runs unit, integration, and combined coverage jobs on every push to
+`main` and every pull request, against a matrix of Redis `7`, `8.10.3`, and `latest`. The Go toolchain version is read from
 `go.mod` (`go-version-file`), so the declared floor is exactly what CI tests. Dependabot patch
 updates are auto-merged (`.github/workflows/dependabot-review.yml`).
 

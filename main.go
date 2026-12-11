@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -52,15 +53,24 @@ func main() {
 		_, _ = fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	var s string
+	defer rc.Close()
+
+	// bufio.Scanner terminates cleanly at EOF (avoiding Scanln's hot loop on closed
+	// stdin) and reads one name per line without failing on blank lines or spaces.
+	scanner := bufio.NewScanner(os.Stdin)
 	for {
 		fmt.Print("> ")
-		_, _ = fmt.Scanln(&s)
-		greeting, err := helloCache(ctx, rc, s)
+		if !scanner.Scan() {
+			break
+		}
+		greeting, err := helloCache(ctx, rc, scanner.Text())
 		if err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, err)
 			continue
 		}
 		fmt.Println(greeting)
+	}
+	if err := scanner.Err(); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
 	}
 }

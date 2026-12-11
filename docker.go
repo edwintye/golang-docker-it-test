@@ -26,60 +26,50 @@ type simpleDockerContainer struct {
 	port        string
 }
 
-type DockerContainerInterface interface {
-	initialize(string, string) error
-	getImage() error
-	startContainer() (string, error)
-	getContainerNetworkInfo() (string, string)
-	stopContainer() error
-}
-
-func getDockerObjects() (*client.Client, context.Context) {
+func getDockerObjects() (*client.Client, context.Context, error) {
 	ctx := context.Background()
 	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
-		panic(err)
+		return nil, nil, err
 	}
-	return cli, ctx
+	return cli, ctx, nil
 }
 
 func (dc *simpleDockerContainer) initialize(imageName string, exposedPort string) error {
 	dc.exposedPort = exposedPort
-	if len(strings.Split(imageName, ":")) == 2 {
-		dc.imageName = imageName
-	} else {
+	// A trailing colon is a tag only when it is not a registry host:port (no '/' after it).
+	if i := strings.LastIndex(imageName, ":"); i < 0 || strings.Contains(imageName[i+1:], "/") {
 		dc.imageName = imageName + ":latest"
+	} else {
+		dc.imageName = imageName
 	}
-	dc.client, dc.ctx = getDockerObjects()
-	_, err := dc.startContainer()
+	cli, ctx, err := getDockerObjects()
 	if err != nil {
 		return err
 	}
-	dc.getContainerNetworkInfo()
-	return nil
+	dc.client, dc.ctx = cli, ctx
+	if _, err := dc.startContainer(); err != nil {
+		return err
+	}
+	_, _, err = dc.getContainerNetworkInfo()
+	return err
 }
 
 func (dc *simpleDockerContainer) getImage() error {
 	out, err := dc.client.ImageList(dc.ctx, client.ImageListOptions{})
 	if err != nil {
-		fmt.Printf("Failed to list images %s\n", err.Error())
 		return err
 	}
 
-	repoDigest := ""
 	for _, o := range out.Items {
-		if len(o.RepoTags) > 0 && slices.Contains(o.RepoTags, dc.imageName) {
-			repoDigest = o.RepoDigests[0]
+		if slices.Contains(o.RepoTags, dc.imageName) {
+			// Already present locally; a pull (by digest or name) would be a no-op.
+			return nil
 		}
 	}
-	pullRef := repoDigest
-	if repoDigest != "" {
-		fmt.Println("Failed to find image but repo digest obtained, pulling")
-	} else {
-		fmt.Println("Failed to find image, pulling using the image name")
-		pullRef = dc.imageName
-	}
-	reader, err := dc.client.ImagePull(dc.ctx, pullRef, client.ImagePullOptions{})
+
+	fmt.Printf("Image %s not found locally, pulling\n", dc.imageName)
+	reader, err := dc.client.ImagePull(dc.ctx, dc.imageName, client.ImagePullOptions{})
 	if err != nil {
 		return err
 	}
@@ -110,10 +100,10 @@ func (dc *simpleDockerContainer) startContainer() (string, error) {
 			PortBindings: network.PortMap{p: {{HostIP: netip.IPv4Unspecified(), HostPort: ""}}},
 		}
 
+		// Omit Name so Docker generates a unique one; cleanup keys off containerID.
 		resp, err := dc.client.ContainerCreate(dc.ctx, client.ContainerCreateOptions{
 			Config:     config,
 			HostConfig: hostConfig,
-			Name:       "redis",
 		})
 		if err != nil {
 			return "", err
@@ -128,16 +118,16 @@ func (dc *simpleDockerContainer) startContainer() (string, error) {
 	return dc.containerID, nil
 }
 
-func (dc *simpleDockerContainer) getContainerNetworkInfo() (string, string) {
+func (dc *simpleDockerContainer) getContainerNetworkInfo() (string, string, error) {
 	if dc.hostname == "" && dc.port == "" {
 		var hostname, port string
 		json, err := dc.client.ContainerInspect(dc.ctx, dc.containerID, client.ContainerInspectOptions{})
 		if err != nil {
-			panic(err)
+			return "", "", err
 		}
 		ports := json.Container.NetworkSettings.Ports
 		if len(ports) != 1 {
-			panic("Too many ports mapped")
+			return "", "", fmt.Errorf("expected exactly 1 mapped port, got %d", len(ports))
 		}
 		for _, v := range ports {
 			fmt.Printf("Network info %+v\n", v)
@@ -148,7 +138,7 @@ func (dc *simpleDockerContainer) getContainerNetworkInfo() (string, string) {
 
 		dc.hostname, dc.port = hostname, port
 	}
-	return dc.hostname, dc.port
+	return dc.hostname, dc.port, nil
 }
 
 func (dc *simpleDockerContainer) stopContainer() error {

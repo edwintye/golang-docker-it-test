@@ -1,10 +1,23 @@
 name: Go
-on: [push]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
 
   build:
     name: Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       matrix:
         redis: ["7", "8.10.3", "latest"] # 8.10.3 pinned as stable anchor; latest tracks new releases
@@ -22,7 +35,10 @@ jobs:
 
     - name: Get dependencies
       run: go mod download
-        
+
+    - name: Vet
+      run: go vet -tags=unit,integration ./...
+
     - name: Unit Test
       run: go test -tags unit -v .
 
@@ -32,6 +48,8 @@ jobs:
       run: go test -tags integration -v .
 
     - name: Coverage
+      env:
+        REDIS_VERSION: ${{ matrix.redis }}
       run: go test -tags=unit,integration -v -covermode=count .
 
     - name: Build
