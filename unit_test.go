@@ -26,7 +26,7 @@ func TestHello(t *testing.T) {
 	})
 
 	t.Run("Testing helloCache without a redis client", func(t *testing.T) {
-		got, err := helloCache(s)
+		got, err := helloCache(t.Context(), nil, s)
 		if err != nil {
 			t.Error("Unexpected error from helloCache", err.Error())
 			return
@@ -37,14 +37,12 @@ func TestHello(t *testing.T) {
 	})
 
 	t.Run("Testing helloCache with an unreachable redis", func(t *testing.T) {
-		oldRC, oldCtx := rc, ctx
-		rc = redis.NewClient(&redis.Options{
+		rc := redis.NewClient(&redis.Options{
 			Addr:        "127.0.0.1:1",
 			DialTimeout: 100 * time.Millisecond,
 		})
-		ctx = t.Context()
-		defer func() { rc, ctx = oldRC, oldCtx }()
-		if _, err := helloCache(s); err == nil {
+		defer rc.Close()
+		if _, err := helloCache(t.Context(), rc, s); err == nil {
 			t.Error("Expected an error from an unreachable Redis")
 		}
 	})

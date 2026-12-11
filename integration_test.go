@@ -11,8 +11,6 @@ import (
 	"time"
 )
 
-var docker *simpleDockerContainer
-
 // redisVersion is the image tag used by both integration tests; CI's matrix sets REDIS_VERSION.
 func redisVersion() string {
 	if ver := os.Getenv("REDIS_VERSION"); ver != "" {
@@ -21,43 +19,31 @@ func redisVersion() string {
 	return "latest"
 }
 
-func setUp() {
-	fmt.Println("Begin setUp() on the test environment")
-	ctx = context.Background()
+func TestRedis(t *testing.T) {
+	ctx := context.Background()
 	imageName := fmt.Sprintf("redis:%s", redisVersion())
 	fmt.Println("Starting test with Redis image " + imageName)
-
-	docker = &simpleDockerContainer{}
-	err := docker.initialize(imageName, "6379")
-	if err != nil {
-		fmt.Println(fmt.Sprintf("We are in a real panic: %s", err.Error()))
-		panic(err)
+	docker := &simpleDockerContainer{}
+	if err := docker.initialize(imageName, "6379"); err != nil {
+		t.Fatalf("Failed to initialize container: %s", err)
 	}
+	// Registered before the client so the container is torn down even if
+	// NewRedisClient fails below.
+	t.Cleanup(func() {
+		if err := docker.stopContainer(); err != nil {
+			t.Errorf("Failed to stop container: %s", err)
+		}
+		docker.client.Close()
+	})
 	hostname, port := docker.getContainerNetworkInfo()
 	fmt.Printf("The hostname = %s and port number = %s\n", hostname, port)
-	fmt.Printf("Initialized the container and pause to ensure container is ready and setup client\n")
+	// Pause to ensure the container is ready before setting up the client.
 	time.Sleep(time.Second)
-	rc, err = NewRedisClient(hostname, port)
+	rc, err := NewRedisClient(ctx, hostname, port)
 	if err != nil {
-		panic(err)
+		t.Fatalf("Failed to connect Redis: %s", err)
 	}
-	fmt.Printf("Finish setUp() and ready to start testing\n")
-}
-
-func tearDown() {
-	fmt.Printf("Begin tearDown() on the test environment")
-	if err := docker.stopContainer(); err != nil {
-		panic(err)
-	}
-
-	docker.client.Close()
-	rc.Close()
-	rc = nil
-	fmt.Printf("Complete tearDown()")
-}
-
-func TestRedis(t *testing.T) {
-	setUp()
+	t.Cleanup(func() { rc.Close() })
 
 	t.Run("Testing Redis is connectable", func(t *testing.T) {
 		_, err := rc.Ping(ctx).Result()
@@ -68,7 +54,7 @@ func TestRedis(t *testing.T) {
 
 	s := "Whatever"
 	t.Run(fmt.Sprintf("Testing Hello %s", s), func(t *testing.T) {
-		got, err := helloCache(s)
+		got, err := helloCache(ctx, rc, s)
 		if err != nil {
 			t.Error("Failed to say helloCache", err.Error())
 			return
@@ -87,6 +73,4 @@ func TestRedis(t *testing.T) {
 			t.Error(fmt.Sprintf("Redis failed to update %s", res))
 		}
 	})
-
-	tearDown()
 }
