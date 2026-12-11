@@ -5,6 +5,7 @@ updates:
   schedule:
     interval: monthly
   open-pull-requests-limit: 10
+  rebase-strategy: auto
   reviewers:
   - edwintye
 - package-ecosystem: github-actions

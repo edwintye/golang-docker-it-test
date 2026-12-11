@@ -35,11 +35,24 @@ func TestRedis(t *testing.T) {
 		}
 		docker.client.Close()
 	})
-	hostname, port := docker.getContainerNetworkInfo()
+	hostname, port, err := docker.getContainerNetworkInfo()
+	if err != nil {
+		t.Fatalf("Failed to get container network info: %s", err)
+	}
 	fmt.Printf("The hostname = %s and port number = %s\n", hostname, port)
-	// Pause to ensure the container is ready before setting up the client.
-	time.Sleep(time.Second)
+	// Poll until Redis answers; NewRedisClient closes failed clients.
+	deadline := time.Now().Add(10 * time.Second)
+	backoff := 100 * time.Millisecond
 	rc, err := NewRedisClient(ctx, hostname, port)
+	for err != nil && time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("Context cancelled while connecting to Redis: %s", ctx.Err())
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, time.Second)
+		rc, err = NewRedisClient(ctx, hostname, port)
+	}
 	if err != nil {
 		t.Fatalf("Failed to connect Redis: %s", err)
 	}
