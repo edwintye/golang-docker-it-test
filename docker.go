@@ -49,10 +49,17 @@ func (dc *simpleDockerContainer) initialize(imageName string, exposedPort string
 	}
 	dc.client, dc.ctx = cli, ctx
 	if _, err := dc.startContainer(); err != nil {
+		_ = dc.client.Close()
+		dc.client = nil
 		return err
 	}
-	_, _, err = dc.getContainerNetworkInfo()
-	return err
+	if _, _, err := dc.getContainerNetworkInfo(); err != nil {
+		_ = dc.stopContainer()
+		_ = dc.client.Close()
+		dc.client = nil
+		return err
+	}
+	return nil
 }
 
 func (dc *simpleDockerContainer) getImage() error {
@@ -110,6 +117,7 @@ func (dc *simpleDockerContainer) startContainer() (string, error) {
 		}
 
 		if _, err := dc.client.ContainerStart(dc.ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
+			_, _ = dc.client.ContainerRemove(dc.ctx, resp.ID, client.ContainerRemoveOptions{Force: true})
 			return "", err
 		}
 
