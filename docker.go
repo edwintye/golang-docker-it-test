@@ -18,7 +18,6 @@ import (
 
 type simpleDockerContainer struct {
 	client      *client.Client
-	ctx         context.Context
 	imageName   string
 	exposedPort string
 	containerID string
@@ -26,16 +25,11 @@ type simpleDockerContainer struct {
 	port        string
 }
 
-func getDockerObjects() (*client.Client, context.Context, error) {
-	ctx := context.Background()
-	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
-	if err != nil {
-		return nil, nil, err
-	}
-	return cli, ctx, nil
+func newDockerClient() (*client.Client, error) {
+	return client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 }
 
-func (dc *simpleDockerContainer) initialize(imageName string, exposedPort string) error {
+func (dc *simpleDockerContainer) initialize(ctx context.Context, imageName string, exposedPort string) error {
 	dc.exposedPort = exposedPort
 	// A trailing colon is a tag only when it is not a registry host:port (no '/' after it).
 	if i := strings.LastIndex(imageName, ":"); i < 0 || strings.Contains(imageName[i+1:], "/") {
@@ -43,18 +37,18 @@ func (dc *simpleDockerContainer) initialize(imageName string, exposedPort string
 	} else {
 		dc.imageName = imageName
 	}
-	cli, ctx, err := getDockerObjects()
+	cli, err := newDockerClient()
 	if err != nil {
 		return err
 	}
-	dc.client, dc.ctx = cli, ctx
-	if _, err := dc.startContainer(); err != nil {
+	dc.client = cli
+	if _, err := dc.startContainer(ctx); err != nil {
 		_ = dc.client.Close()
 		dc.client = nil
 		return err
 	}
-	if _, _, err := dc.getContainerNetworkInfo(); err != nil {
-		_ = dc.stopContainer()
+	if _, _, err := dc.getContainerNetworkInfo(ctx); err != nil {
+		_ = dc.stopContainer(context.WithoutCancel(ctx))
 		_ = dc.client.Close()
 		dc.client = nil
 		return err
@@ -62,8 +56,8 @@ func (dc *simpleDockerContainer) initialize(imageName string, exposedPort string
 	return nil
 }
 
-func (dc *simpleDockerContainer) getImage() error {
-	out, err := dc.client.ImageList(dc.ctx, client.ImageListOptions{})
+func (dc *simpleDockerContainer) getImage(ctx context.Context) error {
+	out, err := dc.client.ImageList(ctx, client.ImageListOptions{})
 	if err != nil {
 		return err
 	}
@@ -76,7 +70,7 @@ func (dc *simpleDockerContainer) getImage() error {
 	}
 
 	fmt.Printf("Image %s not found locally, pulling\n", dc.imageName)
-	reader, err := dc.client.ImagePull(dc.ctx, dc.imageName, client.ImagePullOptions{})
+	reader, err := dc.client.ImagePull(ctx, dc.imageName, client.ImagePullOptions{})
 	if err != nil {
 		return err
 	}
@@ -85,9 +79,9 @@ func (dc *simpleDockerContainer) getImage() error {
 	return nil
 }
 
-func (dc *simpleDockerContainer) startContainer() (string, error) {
+func (dc *simpleDockerContainer) startContainer(ctx context.Context) (string, error) {
 	if dc.containerID == "" {
-		if err := dc.getImage(); err != nil {
+		if err := dc.getImage(ctx); err != nil {
 			return "", err
 		}
 
@@ -108,7 +102,7 @@ func (dc *simpleDockerContainer) startContainer() (string, error) {
 		}
 
 		// Omit Name so Docker generates a unique one; cleanup keys off containerID.
-		resp, err := dc.client.ContainerCreate(dc.ctx, client.ContainerCreateOptions{
+		resp, err := dc.client.ContainerCreate(ctx, client.ContainerCreateOptions{
 			Config:     config,
 			HostConfig: hostConfig,
 		})
@@ -116,8 +110,8 @@ func (dc *simpleDockerContainer) startContainer() (string, error) {
 			return "", err
 		}
 
-		if _, err := dc.client.ContainerStart(dc.ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
-			_, _ = dc.client.ContainerRemove(dc.ctx, resp.ID, client.ContainerRemoveOptions{Force: true})
+		if _, err := dc.client.ContainerStart(ctx, resp.ID, client.ContainerStartOptions{}); err != nil {
+			_, _ = dc.client.ContainerRemove(context.WithoutCancel(ctx), resp.ID, client.ContainerRemoveOptions{Force: true})
 			return "", err
 		}
 
@@ -126,10 +120,10 @@ func (dc *simpleDockerContainer) startContainer() (string, error) {
 	return dc.containerID, nil
 }
 
-func (dc *simpleDockerContainer) getContainerNetworkInfo() (string, string, error) {
+func (dc *simpleDockerContainer) getContainerNetworkInfo(ctx context.Context) (string, string, error) {
 	if dc.hostname == "" && dc.port == "" {
 		var hostname, port string
-		json, err := dc.client.ContainerInspect(dc.ctx, dc.containerID, client.ContainerInspectOptions{})
+		json, err := dc.client.ContainerInspect(ctx, dc.containerID, client.ContainerInspectOptions{})
 		if err != nil {
 			return "", "", err
 		}
@@ -152,11 +146,11 @@ func (dc *simpleDockerContainer) getContainerNetworkInfo() (string, string, erro
 	return dc.hostname, dc.port, nil
 }
 
-func (dc *simpleDockerContainer) stopContainer() error {
-	if _, err := dc.client.ContainerStop(dc.ctx, dc.containerID, client.ContainerStopOptions{}); err != nil {
+func (dc *simpleDockerContainer) stopContainer(ctx context.Context) error {
+	if _, err := dc.client.ContainerStop(ctx, dc.containerID, client.ContainerStopOptions{}); err != nil {
 		return err
 	}
-	if _, err := dc.client.ContainerRemove(dc.ctx, dc.containerID, client.ContainerRemoveOptions{}); err != nil {
+	if _, err := dc.client.ContainerRemove(ctx, dc.containerID, client.ContainerRemoveOptions{}); err != nil {
 		return err
 	}
 

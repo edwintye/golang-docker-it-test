@@ -20,22 +20,23 @@ func redisVersion() string {
 }
 
 func TestRedis(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	imageName := fmt.Sprintf("redis:%s", redisVersion())
 	fmt.Println("Starting test with Redis image " + imageName)
 	docker := &simpleDockerContainer{}
-	if err := docker.initialize(imageName, "6379"); err != nil {
+	if err := docker.initialize(ctx, imageName, "6379"); err != nil {
 		t.Fatalf("Failed to initialize container: %s", err)
 	}
 	// Registered before the client so the container is torn down even if
-	// NewRedisClient fails below.
+	// NewRedisClient fails below; t.Context() is cancelled before t.Cleanup runs,
+	// so detach cancellation for teardown.
 	t.Cleanup(func() {
-		if err := docker.stopContainer(); err != nil {
+		if err := docker.stopContainer(context.WithoutCancel(ctx)); err != nil {
 			t.Errorf("Failed to stop container: %s", err)
 		}
 		docker.client.Close()
 	})
-	hostname, port, err := docker.getContainerNetworkInfo()
+	hostname, port, err := docker.getContainerNetworkInfo(ctx)
 	if err != nil {
 		t.Fatalf("Failed to get container network info: %s", err)
 	}
