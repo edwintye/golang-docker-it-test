@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -56,14 +57,19 @@ func main() {
 	defer rc.Close()
 
 	// bufio.Scanner terminates cleanly at EOF (avoiding Scanln's hot loop on closed
-	// stdin) and reads one name per line without failing on blank lines or spaces.
+	// stdin) and reads one name per line without failing on blank lines or spaces;
+	// blank/whitespace-only lines are ignored rather than greeted.
 	scanner := bufio.NewScanner(os.Stdin)
 	for {
 		fmt.Print("> ")
 		if !scanner.Scan() {
 			break
 		}
-		greeting, err := helloCache(ctx, rc, scanner.Text())
+		name := strings.TrimSpace(scanner.Text())
+		if name == "" {
+			continue
+		}
+		greeting, err := helloCache(ctx, rc, name)
 		if err != nil {
 			_, _ = fmt.Fprintln(os.Stderr, err)
 			continue
