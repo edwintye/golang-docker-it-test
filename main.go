@@ -58,7 +58,7 @@ func main() {
 
 	// bufio.Scanner terminates cleanly at EOF (avoiding Scanln's hot loop on closed
 	// stdin) and reads one name per line without failing on blank lines or spaces;
-	// blank/whitespace-only lines are ignored rather than greeted.
+	// blank/whitespace-only lines are ignored, and a bare "exit" quits.
 	scanner := bufio.NewScanner(os.Stdin)
 	for {
 		fmt.Print("> ")
@@ -68,6 +68,9 @@ func main() {
 		name := strings.TrimSpace(scanner.Text())
 		if name == "" {
 			continue
+		}
+		if name == "exit" {
+			break
 		}
 		greeting, err := helloCache(ctx, rc, name)
 		if err != nil {
