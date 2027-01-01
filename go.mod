@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/moby/moby/api v1.57.1
-	github.com/moby/moby/client v0.6.3
+	github.com/moby/moby/client v0.6.4
 	github.com/ory/dockertest/v4 v4.0.1
 	github.com/redis/go-redis/v9 v9.24.1
 )
